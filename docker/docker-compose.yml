@@ -1,0 +1,38 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: wattghost-postgres
+    environment:
+      POSTGRES_USER: wattghost
+      POSTGRES_PASSWORD: wattghost_secret
+      POSTGRES_DB: wattghost_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: ..
+      dockerfile: ./backend/Dockerfile
+    container_name: wattghost-api
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: "postgresql://wattghost:wattghost_secret@postgres:5432/wattghost_db?schema=public"
+      PORT: 4000
+      JWT_SECRET: "wattghost_jwt_hackathon_super_key"
+    depends_on:
+      - postgres
+
+  mqtt-broker:
+    image: eclipse-mosquitto:latest
+    container_name: wattghost-mqtt
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+
+volumes:
+  pgdata:

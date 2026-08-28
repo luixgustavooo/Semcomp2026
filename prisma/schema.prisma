@@ -1,0 +1,201 @@
+// EnergyGhost — Diagrama de Classes (Escopo do Protótipo MVP)
+// Stack: React + TypeScript + Prisma + PostgreSQL + Docker Compose
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  ADMIN
+  ENERGY_MANAGER
+  OPERATOR
+}
+
+enum ZoneType {
+  OFFICE
+  MEETING_ROOM
+  LAB
+  KITCHEN
+  SERVER_ROOM
+  RECEPTION
+  COMMON_AREA
+}
+
+enum DeviceCategory {
+  HVAC
+  COMPUTER
+  PRINTER
+  LIGHTING
+  SERVER
+  KITCHEN
+  OTHER
+}
+
+enum Criticality {
+  CRITICAL
+  IMPORTANT
+  NORMAL
+  OPTIONAL
+}
+
+enum DeviceStatus {
+  ONLINE
+  STANDBY
+  OFFLINE
+  ANOMALOUS
+}
+
+enum GhostType {
+  EMPTY_ROOM
+  OUTSIDE_SCHEDULE
+  WEEKEND_CONSUMPTION
+  ABNORMAL_CONSUMPTION
+  STANDBY_ANOMALY
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum GhostStatus {
+  ACTIVE
+  RESOLVED
+  IGNORED
+}
+
+enum ActionType {
+  SET_ECO_STANDBY
+  SHUTDOWN_DEVICE
+  SCHEDULE_OFF
+  SCHEDULE_MAINTENANCE
+  MANUAL_INSPECTION
+}
+
+model User {
+  id           String     @id @default(uuid())
+  organization Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         UserRole   @default(ENERGY_MANAGER)
+  createdAt    DateTime   @default(now())
+}
+
+model Organization {
+  id        String     @id @default(uuid())
+  name      String
+  createdAt DateTime   @default(now())
+  users     User[]
+  buildings Building[]
+}
+
+model Building {
+  id             String       @id @default(uuid())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  name           String
+  address        String
+  zones          Zone[]
+}
+
+model Zone {
+  id                String             @id @default(uuid())
+  building          Building           @relation(fields: [buildingId], references: [id])
+  buildingId        String
+  name              String
+  type              ZoneType           @default(OFFICE)
+  operatingStart    String             // "08:00"
+  operatingEnd      String             // "18:00"
+  devices           Device[]
+  occupancyReadings OccupancyReading[]
+  ghostEvents       GhostEvent[]
+}
+
+model Device {
+  id                String          @id @default(uuid())
+  zone              Zone            @relation(fields: [zoneId], references: [id])
+  zoneId            String
+  name              String
+  category          DeviceCategory  @default(HVAC)
+  criticality       Criticality     @default(NORMAL)
+  status            DeviceStatus    @default(ONLINE)
+  standbyThresholdW Float           @default(20.0)
+  policy            DevicePolicy?
+  energyReadings    EnergyReading[]
+  ghostEvents       GhostEvent[]
+}
+
+model DevicePolicy {
+  id                  String   @id @default(uuid())
+  device              Device   @relation(fields: [deviceId], references: [id])
+  deviceId            String   @unique
+  maxIdleMinutes      Int      @default(15)
+  allowedOutsideHours Boolean  @default(false)
+  autoActionEnabled   Boolean  @default(false) // Foco em resolução manual no MVP
+}
+
+model EnergyReading {
+  id         String   @id @default(uuid())
+  device     Device   @relation(fields: [deviceId], references: [id])
+  deviceId   String
+  timestamp  DateTime @default(now())
+  powerWatts Float
+  energyKWh  Float
+
+  @@index([deviceId, timestamp])
+}
+
+model OccupancyReading {
+  id             String   @id @default(uuid())
+  zone           Zone     @relation(fields: [zoneId], references: [id])
+  zoneId         String
+  timestamp      DateTime @default(now())
+  occupancyCount Int      // Privacy by design: contagem anônima (0, 1, n)
+
+  @@index([zoneId, timestamp])
+}
+
+model GhostEvent {
+  id              String           @id @default(uuid())
+  device          Device           @relation(fields: [deviceId], references: [id])
+  deviceId        String
+  zone            Zone             @relation(fields: [zoneId], references: [id])
+  zoneId          String
+  type            GhostType
+  severity        Severity
+  status          GhostStatus      @default(ACTIVE)
+  startedAt       DateTime         @default(now())
+  endedAt         DateTime?
+  wastedKWh       Float
+  recommendations Recommendation[]
+  actionLogs      ActionLog[]
+
+  @@index([status, startedAt])
+}
+
+model Recommendation {
+  id                String     @id @default(uuid())
+  ghostEvent        GhostEvent @relation(fields: [ghostEventId], references: [id])
+  ghostEventId      String
+  actionType        ActionType
+  message           String
+  estimatedKWhSaved Float
+}
+
+model ActionLog {
+  id           String     @id @default(uuid())
+  ghostEvent   GhostEvent @relation(fields: [ghostEventId], references: [id])
+  ghostEventId String
+  actionType   ActionType
+  executedAt   DateTime   @default(now())
+  result       String
+}
